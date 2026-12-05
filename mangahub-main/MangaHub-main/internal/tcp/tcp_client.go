@@ -19,7 +19,15 @@ func (c *Client) ReadPump() {
 		line := scanner.Text()
 		// Handle heartbeat response from client
 		if line == "PING" {
-			c.Conn.Write([]byte("PONG\n")) // Reply to keep connection alive
+			// Guard with GlobalHub.mu so concurrent eviction closing c.Send cannot panic.
+			GlobalHub.mu.RLock()
+			if GlobalHub.clients[c] {
+				select {
+				case c.Send <- []byte("PONG"):
+				default:
+				}
+			}
+			GlobalHub.mu.RUnlock()
 		}
 	}
 }

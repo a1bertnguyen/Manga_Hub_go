@@ -35,12 +35,12 @@ func addToLibraryHandler(c *gin.Context) {
 	if _, ok := requireCatalogManga(c, req.MangaID); !ok {
 		return
 	}
-	if !validReadingStatus(req.Status) {
+	status := normalizeReadingStatus(req.Status)
+	if !validReadingStatus(status) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid reading status"})
 		return
 	}
 
-	status := req.Status
 	if status == "" {
 		status = "reading"
 	}
@@ -155,6 +155,7 @@ func executeProgressUpdate(c *gin.Context, mangaID string, currentChapter int, s
 		return
 	}
 
+	status = normalizeReadingStatus(status)
 	if currentChapter < 0 || !validReadingStatus(status) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid chapter or reading status"})
 		return
@@ -232,8 +233,15 @@ func requireCatalogManga(c *gin.Context, id string) (*pb.Manga, bool) {
 	return response.Manga, true
 }
 
+func normalizeReadingStatus(value string) string {
+	if value == "plan-to-read" {
+		return "plan_to_read"
+	}
+	return value
+}
+
 func validReadingStatus(value string) bool {
-	switch value {
+	switch normalizeReadingStatus(value) {
 	case "", "reading", "completed", "plan_to_read", "on-hold", "dropped":
 		return true
 	default:

@@ -98,8 +98,10 @@ func (h *Hub) Run() {
 
 		// Handle client disconnection
 		case client := <-h.Unregister:
+			var removed bool
 			h.mu.Lock()
 			if _, ok := h.clients[client]; ok {
+				removed = true
 				delete(h.clients, client)
 				close(client.Send)
 
@@ -113,15 +115,21 @@ func (h *Hub) Run() {
 			}
 			h.mu.Unlock()
 
-			// Broadcast system "leave" message
+			if !removed {
+				continue
+			}
+
+			// Broadcast system "leave" message directly without re-entering h.Broadcast
 			leaveMsg := Message{
 				Type: "system",
 				Text: client.Username + " left the room",
 				Time: time.Now().Format("15:04"),
 				Room: client.Room,
 			}
-			data, _ := json.Marshal(leaveMsg)
-			h.Broadcast <- data
+			h.recordHistory(leaveMsg)
+			if data, err := json.Marshal(leaveMsg); err == nil {
+				h.broadcastRoomPayload(leaveMsg.Room, data)
+			}
 
 		// Handle incoming broadcast messages
 		case data := <-h.Broadcast:
@@ -133,49 +141,60 @@ func (h *Hub) Run() {
 			}
 
 			// Save chat & system messages to history
-			if msg.Type == "chat" || msg.Type == "system" {
-				h.historyMu.Lock()
-				h.messageHistory = append(h.messageHistory, msg)
-
-				// Keep only last 50 messages
-				if len(h.messageHistory) > 50 {
-					h.messageHistory = h.messageHistory[1:]
-				}
-				h.historyMu.Unlock()
-			}
+			h.recordHistory(msg)
 
 			// Send message to clients in the same room
-			var droppedClients []*Client
-			h.mu.RLock()
-			if roomClients, exists := h.rooms[msg.Room]; exists {
-				for client := range roomClients {
-					select {
-					case client.Send <- data:
-						// Message sent successfully
-					default:
-						// Client send buffer full → mark for disconnection
-						droppedClients = append(droppedClients, client)
-					}
-				}
-			}
-			h.mu.RUnlock()
+			h.broadcastRoomPayload(msg.Room, data)
+		}
+	}
+}
 
-			// Safely clean up disconnected clients under write lock
-			if len(droppedClients) > 0 {
-				h.mu.Lock()
-				for _, client := range droppedClients {
-					close(client.Send)
-					delete(h.clients, client)
-					if roomClients, exists := h.rooms[client.Room]; exists {
-						delete(roomClients, client)
-						if len(roomClients) == 0 {
-							delete(h.rooms, client.Room)
-						}
-					}
-				}
-				h.mu.Unlock()
+func (h *Hub) recordHistory(msg Message) {
+	if msg.Type != "chat" && msg.Type != "system" {
+		return
+	}
+	h.historyMu.Lock()
+	h.messageHistory = append(h.messageHistory, msg)
+
+	// Keep only last 50 messages
+	if len(h.messageHistory) > 50 {
+		h.messageHistory = h.messageHistory[1:]
+	}
+	h.historyMu.Unlock()
+}
+
+func (h *Hub) broadcastRoomPayload(room string, data []byte) {
+	var droppedClients []*Client
+	h.mu.RLock()
+	if roomClients, exists := h.rooms[room]; exists {
+		for client := range roomClients {
+			select {
+			case client.Send <- data:
+				// Message sent successfully
+			default:
+				// Client send buffer full → mark for disconnection
+				droppedClients = append(droppedClients, client)
 			}
 		}
+	}
+	h.mu.RUnlock()
+
+	// Safely clean up disconnected clients under write lock
+	if len(droppedClients) > 0 {
+		h.mu.Lock()
+		for _, client := range droppedClients {
+			if _, ok := h.clients[client]; ok {
+				close(client.Send)
+				delete(h.clients, client)
+				if roomClients, exists := h.rooms[client.Room]; exists {
+					delete(roomClients, client)
+					if len(roomClients) == 0 {
+						delete(h.rooms, client.Room)
+					}
+				}
+			}
+		}
+		h.mu.Unlock()
 	}
 }
 
