@@ -1,19 +1,46 @@
 package tui
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
+	"strconv"
 	"sync"
 	"time"
 )
 
 type UDPWorker struct {
-	state   *AppState
-	stop    chan struct{}
-	running bool
-	conn    *net.UDPConn
-	mu      sync.Mutex
+	state      *AppState
+	stop       chan struct{}
+	running    bool
+	conn       *net.UDPConn
+	serverAddr *net.UDPAddr
+	mu         sync.Mutex
+}
+
+func resolveUDPAddrTimeout(addr string, timeout time.Duration) (*net.UDPAddr, error) {
+	host, portStr, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || host == "" {
+		return net.ResolveUDPAddr("udp", addr)
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return &net.UDPAddr{IP: ip, Port: port}, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	if len(ips) == 0 {
+		return nil, fmt.Errorf("no IP addresses resolved for %s", host)
+	}
+	return &net.UDPAddr{IP: ips[0].IP, Port: port, Zone: ips[0].Zone}, nil
 }
 
 func NewUDPWorker(state *AppState) *UDPWorker {
@@ -40,8 +67,12 @@ func (w *UDPWorker) Start() {
 				return
 			default:
 				if w.state.userID() == "" {
-					time.Sleep(1 * time.Second)
-					continue
+					select {
+					case <-stopChan:
+						return
+					case <-time.After(1 * time.Second):
+						continue
+					}
 				}
 
 				w.listenAndSubscribe(stopChan)
@@ -64,22 +95,32 @@ func (w *UDPWorker) Stop() {
 	}
 	w.running = false
 	close(w.stop)
-	if w.conn != nil {
-		// Unregister the same source socket before closing it. Closing a UDP
-		// socket alone does not tell the server that a subscriber has left.
-		if server, err := net.ResolveUDPAddr("udp", w.state.UDPAddr); err == nil {
-			_ = w.conn.SetWriteDeadline(time.Now().Add(250 * time.Millisecond))
-			_, _ = w.conn.WriteToUDP([]byte("{\"type\":\"unsubscribe\"}\n"), server)
-		}
-		_ = w.conn.Close()
-		w.conn = nil
-	}
+	conn := w.conn
+	serverAddr := w.serverAddr
+	udpAddr := w.state.UDPAddr
+	w.conn = nil
+	w.serverAddr = nil
 	w.state.setConnection("udp", false)
 	w.mu.Unlock()
+
+	if conn != nil {
+		// Unregister the same source socket before closing it without blocking
+		// the caller/UI event loop on DNS lookups or socket writes.
+		go func(c *net.UDPConn, target *net.UDPAddr, addr string) {
+			defer c.Close()
+			if target == nil && addr != "" {
+				target, _ = resolveUDPAddrTimeout(addr, 250*time.Millisecond)
+			}
+			if target != nil {
+				_ = c.SetWriteDeadline(time.Now().Add(250 * time.Millisecond))
+				_, _ = c.WriteToUDP([]byte("{\"type\":\"unsubscribe\"}\n"), target)
+			}
+		}(conn, serverAddr, udpAddr)
+	}
 }
 
 func (w *UDPWorker) listenAndSubscribe(stopChan chan struct{}) {
-	serverAddr, err := net.ResolveUDPAddr("udp", w.state.UDPAddr)
+	serverAddr, err := resolveUDPAddrTimeout(w.state.UDPAddr, 3*time.Second)
 	if err != nil {
 		w.state.setConnection("udp", false)
 		return
@@ -99,6 +140,7 @@ func (w *UDPWorker) listenAndSubscribe(stopChan chan struct{}) {
 		return
 	default:
 		w.conn = conn
+		w.serverAddr = serverAddr
 	}
 	w.mu.Unlock()
 
@@ -107,6 +149,7 @@ func (w *UDPWorker) listenAndSubscribe(stopChan chan struct{}) {
 		w.mu.Lock()
 		if w.conn == conn {
 			w.conn = nil
+			w.serverAddr = nil
 			w.state.setConnection("udp", false)
 		}
 		w.mu.Unlock()

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -73,7 +74,7 @@ func NewAppState(app *tview.Application, pages *tview.Pages, baseURL, tcpAddr, u
 }
 
 func (s *AppState) SetStatus(msg string) {
-	if s.StatusBar == nil {
+	if s.StatusBar == nil || s.App == nil {
 		return
 	}
 	s.mu.RLock()
@@ -111,6 +112,26 @@ func (s *AppState) SetStatus(msg string) {
 	}()
 }
 
+func formatNotificationsText(list []string) string {
+	var sb strings.Builder
+	sb.WriteString("[#5eead4::b]The latest from your reading world[-:-:-]\n")
+	sb.WriteString(fmt.Sprintf("[#8fa4bd]%d recent alerts / best-effort delivery[-]\n\n", len(list)))
+	if len(list) == 0 {
+		sb.WriteString("No new chapters yet.\n\nSign in and press s to subscribe.\nFor a connected demo, press t to publish a chapter.\n\n[#8fa4bd]Alerts arrive here automatically while you browse.[-]")
+		return sb.String()
+	}
+	for _, n := range list {
+		escaped := tview.Escape(n)
+		trimmed := strings.TrimSpace(n)
+		if strings.HasPrefix(trimmed, "⚡") || strings.Contains(n, "] ⚡") {
+			fmt.Fprintf(&sb, "[#5eead4]NEW CHAPTER[-]\n%s\n\n", escaped)
+		} else {
+			fmt.Fprintf(&sb, "[#5eead4]NEW CHAPTER[-]\n[yellow]⚡[-] %s\n\n", escaped)
+		}
+	}
+	return sb.String()
+}
+
 func (s *AppState) AddNotification(notif string) {
 	s.mu.Lock()
 	entry := fmt.Sprintf("[%s] %s", time.Now().Format("15:04:05"), notif)
@@ -118,20 +139,25 @@ func (s *AppState) AddNotification(notif string) {
 	if len(s.NotificationList) > 50 {
 		s.NotificationList = s.NotificationList[:50]
 	}
+	if s.App == nil {
+		if s.NotifView != nil {
+			s.NotifView.SetText(formatNotificationsText(s.NotificationList))
+		}
+		s.mu.Unlock()
+		return
+	}
 	s.mu.Unlock()
 
 	go func() {
 		s.App.QueueUpdateDraw(func() {
 			if s.NotifView != nil {
-				var fullText string
 				s.mu.RLock()
-				for _, n := range s.NotificationList {
-					fullText += fmt.Sprintf("  [yellow]⚡[white] %s\n  [gray]────────────────────────────────────────────────────────────[white]\n", n)
-				}
+				latest := make([]string, len(s.NotificationList))
+				copy(latest, s.NotificationList)
 				s.mu.RUnlock()
-				s.NotifView.SetText(fullText)
+				s.NotifView.SetText(formatNotificationsText(latest))
 			}
 		})
-		s.SetStatus(fmt.Sprintf("[yellow]🔔 %s[white]", notif))
+		s.SetStatus(fmt.Sprintf("[yellow]🔔 %s[white]", tview.Escape(notif)))
 	}()
 }

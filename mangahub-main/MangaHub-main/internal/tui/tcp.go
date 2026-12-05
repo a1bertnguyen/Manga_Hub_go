@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net"
 	"sync"
 	"time"
@@ -42,11 +41,22 @@ func (w *TCPWorker) Start() {
 				return
 			default:
 				if w.state.userID() == "" {
-					time.Sleep(1 * time.Second)
-					continue
+					select {
+					case <-stopChan:
+						return
+					case <-time.After(1 * time.Second):
+						continue
+					}
 				}
 
-				w.connectAndListen(stopChan)
+				if !w.connectAndListen(stopChan) {
+					w.mu.Lock()
+					if w.stop == stopChan {
+						w.running = false
+					}
+					w.mu.Unlock()
+					return
+				}
 
 				select {
 				case <-stopChan:
@@ -74,12 +84,12 @@ func (w *TCPWorker) Stop() {
 	w.mu.Unlock()
 }
 
-func (w *TCPWorker) connectAndListen(stopChan chan struct{}) {
+func (w *TCPWorker) connectAndListen(stopChan chan struct{}) bool {
 	conn, err := net.DialTimeout("tcp", w.state.TCPAddr, 3*time.Second)
 	if err != nil {
 		w.state.setConnection("tcp", false)
 		w.state.SetStatus("[red]TCP sync disconnected (retrying...)[white]")
-		return
+		return true
 	}
 
 	w.mu.Lock()
@@ -87,7 +97,7 @@ func (w *TCPWorker) connectAndListen(stopChan chan struct{}) {
 	case <-stopChan:
 		w.mu.Unlock()
 		_ = conn.Close()
-		return
+		return false
 	default:
 		w.conn = conn
 	}
@@ -113,9 +123,10 @@ func (w *TCPWorker) connectAndListen(stopChan chan struct{}) {
 	_, err = conn.Write(append(authBytes, '\n'))
 	if err != nil {
 		w.state.setConnection("tcp", false)
-		return
+		return true
 	}
 
+	authFailed := false
 	scanner := bufio.NewScanner(conn)
 	for scanner.Scan() {
 		line := scanner.Bytes()
@@ -125,6 +136,7 @@ func (w *TCPWorker) connectAndListen(stopChan chan struct{}) {
 
 		var event struct {
 			Type       string `json:"type"`
+			Message    string `json:"message"`
 			UserID     string `json:"user_id"`
 			SessionID  string `json:"session_id"`
 			MangaID    string `json:"manga_id"`
@@ -145,7 +157,7 @@ func (w *TCPWorker) connectAndListen(stopChan chan struct{}) {
 			select {
 			case <-stopChan:
 				w.mu.Unlock()
-				return
+				return false
 			default:
 			}
 			w.state.mu.Lock()
@@ -157,6 +169,9 @@ func (w *TCPWorker) connectAndListen(stopChan chan struct{}) {
 			continue
 		}
 		if event.Type == "error" {
+			if event.Message == "authentication_failed" {
+				authFailed = true
+			}
 			break
 		}
 
@@ -169,6 +184,7 @@ func (w *TCPWorker) connectAndListen(stopChan chan struct{}) {
 			// Update in-memory user library
 			w.state.mu.Lock()
 			found := false
+			updated := false
 			for idx := range w.state.UserLibrary {
 				if w.state.UserLibrary[idx].MangaID == event.MangaID {
 					if event.Version <= w.state.UserLibrary[idx].Version {
@@ -181,6 +197,7 @@ func (w *TCPWorker) connectAndListen(stopChan chan struct{}) {
 						w.state.UserLibrary[idx].Status = event.Status
 					}
 					found = true
+					updated = true
 					break
 				}
 			}
@@ -192,19 +209,27 @@ func (w *TCPWorker) connectAndListen(stopChan chan struct{}) {
 					Status:         event.Status,
 					Version:        event.Version,
 				})
+				updated = true
 			}
 			w.state.mu.Unlock()
 
+			if !updated {
+				continue
+			}
+
 			// Dispatch UI redraw
-			w.state.App.QueueUpdateDraw(func() {
-				if w.state.LibraryTable != nil {
-					w.state.mu.RLock()
-					items := make([]LibraryItem, len(w.state.UserLibrary))
-					copy(items, w.state.UserLibrary)
-					w.state.mu.RUnlock()
-					populateLibraryTable(w.state.LibraryTable, items, w.state.MangaCatalog)
-				}
-			})
+			if w.state.App != nil && w.state.LibraryTable != nil {
+				w.state.App.QueueUpdateDraw(func() {
+					if w.state.LibraryTable != nil {
+						w.state.mu.RLock()
+						items := make([]LibraryItem, len(w.state.UserLibrary))
+						copy(items, w.state.UserLibrary)
+						catalog := w.state.MangaCatalog
+						w.state.mu.RUnlock()
+						populateLibraryTable(w.state.LibraryTable, items, catalog)
+					}
+				})
+			}
 			w.state.SetStatus(fmt.Sprintf(
 				"[green]⚡ [TCP Sync][white] %s -> Chapter %d (v%d)",
 				title, event.Chapter, event.Version,
@@ -212,6 +237,23 @@ func (w *TCPWorker) connectAndListen(stopChan chan struct{}) {
 		}
 	}
 
-	w.state.SetStatus("[red]TCP sync connection lost[white]")
-	log.Printf("[TUI TCP] Disconnected from %s", w.state.TCPAddr)
+	if authFailed {
+		w.mu.Lock()
+		if w.conn == conn {
+			w.conn = nil
+		}
+		w.mu.Unlock()
+		w.state.setConnection("tcp", false)
+		w.state.SetStatus("[red]TCP authentication failed (session expired). Sign in again via F10.[white]")
+		return false
+	}
+
+	select {
+	case <-stopChan:
+		return false
+	default:
+		w.state.setConnection("tcp", false)
+		w.state.SetStatus("[red]TCP sync connection lost[white]")
+		return true
+	}
 }

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
@@ -17,10 +18,12 @@ import (
 )
 
 type ChatClient struct {
-	state   *AppState
-	conn    *websocket.Conn
-	mu      sync.Mutex
-	pending map[string]pendingChat
+	state      *AppState
+	conn       *websocket.Conn
+	generation uint64
+	cancelDial context.CancelFunc
+	mu         sync.Mutex
+	pending    map[string]pendingChat
 }
 
 type pendingChat struct {
@@ -46,15 +49,6 @@ func NewChatClient(state *AppState) *ChatClient {
 }
 
 func (c *ChatClient) Connect(room string) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	if c.conn != nil {
-		c.failPendingLocked(c.conn, fmt.Errorf("room changed before server confirmed the message"))
-		_ = c.conn.Close()
-		c.conn = nil
-	}
-
 	u, err := url.Parse(c.state.WSURL)
 	if err != nil {
 		return err
@@ -64,14 +58,72 @@ func (c *ChatClient) Connect(room string) error {
 	q.Set("room", room)
 	u.RawQuery = q.Encode()
 
+	dialCtx, cancel := context.WithCancel(context.Background())
+
+	c.mu.Lock()
+	c.generation++
+	gen := c.generation
+	if c.cancelDial != nil {
+		c.cancelDial()
+	}
+	c.cancelDial = cancel
+	oldConn := c.conn
+	if oldConn != nil {
+		c.failPendingLocked(oldConn, fmt.Errorf("room changed before server confirmed the message"))
+		c.conn = nil
+		c.state.setConnection("ws", false)
+	}
+	c.mu.Unlock()
+
+	defer cancel()
+	if oldConn != nil {
+		_ = oldConn.Close()
+	}
+
 	dialer := *websocket.DefaultDialer
 	dialer.HandshakeTimeout = 3 * time.Second
-	dialer.NetDialContext = (&net.Dialer{Timeout: 3 * time.Second}).DialContext
+	baseDialer := &net.Dialer{Timeout: 3 * time.Second}
+	var cancelMu sync.Mutex
+	var stopHandshakeCancel func() bool
+	dialer.NetDialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		netConn, dialErr := baseDialer.DialContext(ctx, network, addr)
+		if dialErr != nil {
+			return nil, dialErr
+		}
+		// Watch dialCtx (not gorilla's derived handshake ctx, which gorilla cancels on return).
+		stop := context.AfterFunc(dialCtx, func() {
+			_ = netConn.SetDeadline(time.Now())
+			_ = netConn.Close()
+		})
+		cancelMu.Lock()
+		stopHandshakeCancel = stop
+		cancelMu.Unlock()
+		return netConn, nil
+	}
 	headers := http.Header{}
 	headers.Set("Authorization", "Bearer "+c.state.token())
-	conn, response, err := dialer.Dial(u.String(), headers)
+	conn, response, err := dialer.DialContext(dialCtx, u.String(), headers)
+	cancelMu.Lock()
+	if stopHandshakeCancel != nil {
+		stopHandshakeCancel()
+	}
+	cancelMu.Unlock()
+
+	c.mu.Lock()
+	if c.generation != gen {
+		c.mu.Unlock()
+		if conn != nil {
+			_ = conn.Close()
+		}
+		if err != nil {
+			return err
+		}
+		return context.Canceled
+	}
+	c.cancelDial = nil
 	if err != nil {
 		c.state.setConnection("ws", false)
+		c.mu.Unlock()
 		detail := "backend unavailable"
 		if response != nil {
 			detail = fmt.Sprintf("HTTP %d; sign in again if your session expired", response.StatusCode)
@@ -82,13 +134,15 @@ func (c *ChatClient) Connect(room string) error {
 
 	c.conn = conn
 	c.state.setConnection("ws", true)
+	c.mu.Unlock()
+
 	c.state.SetStatus(fmt.Sprintf("[green]Connected to chat room #%s[white]", room))
 
 	// Mount an empty room view before reading replay/live frames. Do not wait
 	// for the event loop while holding c.mu: logout calls Close on that loop.
 	go func() {
 		current := true
-		if c.state.ChatMessagesView != nil {
+		if c.state.ChatMessagesView != nil && c.state.App != nil {
 			c.state.App.QueueUpdateDraw(func() {
 				c.mu.Lock()
 				current = c.conn == conn
@@ -98,6 +152,10 @@ func (c *ChatClient) Connect(room string) error {
 					c.state.ChatMessagesView.SetTitle(" #" + tview.Escape(room) + " ")
 				}
 			})
+		} else {
+			c.mu.Lock()
+			current = c.conn == conn
+			c.mu.Unlock()
 		}
 		if current {
 			c.readPump(conn, room)
@@ -136,6 +194,9 @@ func (c *ChatClient) readPump(conn *websocket.Conn, room string) {
 			continue
 		}
 		if frame.Room != room {
+			continue
+		}
+		if c.state.App == nil {
 			continue
 		}
 		c.state.App.QueueUpdateDraw(func() {
@@ -261,12 +322,20 @@ func (c *ChatClient) failPendingLocked(conn *websocket.Conn, err error) {
 
 func (c *ChatClient) Close() {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	if c.conn != nil {
-		c.failPendingLocked(c.conn, fmt.Errorf("chat closed before server confirmed the message"))
-		_ = c.conn.Close()
+	c.generation++
+	if c.cancelDial != nil {
+		c.cancelDial()
+		c.cancelDial = nil
+	}
+	conn := c.conn
+	if conn != nil {
+		c.failPendingLocked(conn, fmt.Errorf("chat closed before server confirmed the message"))
 		c.conn = nil
-		c.state.setConnection("ws", false)
+	}
+	c.state.setConnection("ws", false)
+	c.mu.Unlock()
+
+	if conn != nil {
+		_ = conn.Close()
 	}
 }

@@ -3,6 +3,7 @@ package tui
 import (
 	"encoding/json"
 	"os"
+	"strings"
 )
 
 // Session represents saved authentication credentials for persistent TUI logins
@@ -14,8 +15,23 @@ type Session struct {
 
 const sessionFileName = ".tui_session.json"
 
+func sessionFilePath() (string, bool) {
+	raw := strings.TrimSpace(os.Getenv("TUI_SESSION_FILE"))
+	if raw == "" {
+		return sessionFileName, true
+	}
+	if strings.EqualFold(raw, "none") || strings.EqualFold(raw, "off") {
+		return "", false
+	}
+	return raw, true
+}
+
 // SaveSession writes credentials to a local session file
 func SaveSession(token, userID, username string) error {
+	path, enabled := sessionFilePath()
+	if !enabled {
+		return nil
+	}
 	s := Session{
 		Token:    token,
 		UserID:   userID,
@@ -25,12 +41,16 @@ func SaveSession(token, userID, username string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(sessionFileName, data, 0600)
+	return os.WriteFile(path, data, 0600)
 }
 
 // LoadSession reads credentials from the local session file if present
 func LoadSession() (*Session, error) {
-	data, err := os.ReadFile(sessionFileName)
+	path, enabled := sessionFilePath()
+	if !enabled {
+		return nil, os.ErrNotExist
+	}
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -46,9 +66,13 @@ func LoadSession() (*Session, error) {
 
 // ClearSession removes the local session file on logout
 func ClearSession() error {
-	if _, err := os.Stat(sessionFileName); os.IsNotExist(err) {
+	path, enabled := sessionFilePath()
+	if !enabled {
 		return nil
 	}
-	return os.Remove(sessionFileName)
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		return nil
+	}
+	return os.Remove(path)
 }
 
