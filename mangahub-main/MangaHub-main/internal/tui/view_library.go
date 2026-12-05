@@ -4,12 +4,31 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 
 	"mangahub/pkg/models"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )
+
+var (
+	knownMangaTotalsMu sync.RWMutex
+	knownMangaTotals   = make(map[string]int)
+)
+
+func recordKnownMangaTotals(catalog []*models.Manga) {
+	if len(catalog) == 0 {
+		return
+	}
+	knownMangaTotalsMu.Lock()
+	for _, m := range catalog {
+		if m != nil && m.ID != "" && m.TotalChapters > 0 {
+			knownMangaTotals[m.ID] = m.TotalChapters
+		}
+	}
+	knownMangaTotalsMu.Unlock()
+}
 
 // buildLibraryView constructs the User Library view with TCP sync integration
 func (c *UIController) buildLibraryView() tview.Primitive {
@@ -70,9 +89,18 @@ func populateLibraryTable(table *tview.Table, items []LibraryItem, catalog []*mo
 		return
 	}
 	selected, _ := table.GetSelection()
+	recordKnownMangaTotals(catalog)
+
 	totals := make(map[string]int)
+	knownMangaTotalsMu.RLock()
+	for id, total := range knownMangaTotals {
+		totals[id] = total
+	}
+	knownMangaTotalsMu.RUnlock()
 	for _, m := range catalog {
-		totals[m.ID] = m.TotalChapters
+		if m != nil && m.ID != "" && m.TotalChapters > 0 {
+			totals[m.ID] = m.TotalChapters
+		}
 	}
 	table.Clear()
 	setupLibraryTableHeader(table)
@@ -161,6 +189,10 @@ func (c *UIController) refreshLibrary() {
 }
 
 func (c *UIController) quickStepChapter(item LibraryItem, step int) {
+	if item.CurrentChapter <= 0 && step < 0 {
+		c.state.SetStatus("[yellow]Already at chapter 0[white]")
+		return
+	}
 	newCh := item.CurrentChapter + step
 	if newCh < 0 {
 		newCh = 0

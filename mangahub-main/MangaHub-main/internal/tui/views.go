@@ -236,6 +236,8 @@ func (c *UIController) SwitchTab(tab string) {
 		c.footer.SetText(" " + hints[tab])
 	}
 
+	recordKnownMangaTotals(c.state.MangaCatalog)
+
 	switch tab {
 	case "browser":
 		if len(c.state.MangaCatalog) == 0 {
@@ -254,14 +256,21 @@ func (c *UIController) SwitchTab(tab string) {
 		}
 	case "discussion":
 		if c.state.username() != "" && !c.state.connected("ws") {
-			c.state.ChatMessagesView.SetText("[#8fa4bd]Joining #" + tview.Escape(c.state.ActiveRoom) + "...[-]\n\n")
-			go func() {
-				_ = c.chat.Connect(c.state.ActiveRoom)
-			}()
+			c.state.mu.RLock()
+			room := c.state.ActiveRoom
+			c.state.mu.RUnlock()
+			c.state.ChatMessagesView.SetText("[#8fa4bd]Joining #" + tview.Escape(room) + "...[-]\n\n")
+			go func(r string) {
+				_ = c.chat.Connect(r)
+			}(room)
 		}
 	case "notifications":
 		c.renderNotificationsList()
-		c.state.SetStatus("[yellow]Viewing UDP chapter release announcements (port 9091)[white]")
+		if addr := tview.Escape(c.state.UDPAddr); addr != "" {
+			c.state.SetStatus(fmt.Sprintf("[yellow]Viewing UDP chapter release announcements (%s)[white]", addr))
+		} else {
+			c.state.SetStatus("[yellow]Viewing UDP chapter release announcements[white]")
+		}
 	case "help":
 		if controls := c.focus[tab]; len(controls) > 0 {
 			c.renderHelpContent(controls[0].(*tview.TextView))

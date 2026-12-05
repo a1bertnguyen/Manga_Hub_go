@@ -26,10 +26,13 @@ func (c *UIController) buildDiscussionView() tview.Primitive {
 		SetWordWrap(true).
 		SetScrollable(true)
 	stylePanel(c.state.ChatMessagesView.Box, "CONVERSATION")
+	c.state.mu.RLock()
+	initialRoom := c.state.ActiveRoom
+	c.state.mu.RUnlock()
 	c.state.ChatMessagesView.SetText(fmt.Sprintf(
 		"[#5eead4::b]Welcome to #%s[-:-:-]\n\n"+
 			"[#8fa4bd]Join the conversation in #%s.\nSign in with F10 to send and receive messages.\nUse Tab to move between rooms, history and your message.[-]\n",
-		c.state.ActiveRoom, c.state.ActiveRoom,
+		tview.Escape(initialRoom), tview.Escape(initialRoom),
 	))
 
 	// 3. Message Input Bar
@@ -74,19 +77,22 @@ func (c *UIController) buildDiscussionView() tview.Primitive {
 	// Room change handler
 	roomList.SetSelectedFunc(func(idx int, mainText, secondaryText string, shortcut rune) {
 		cleanRoom := strings.TrimPrefix(mainText, "#")
-		c.state.ChatMessagesView.SetTitle(" #" + cleanRoom + " ")
-		if c.state.ActiveRoom != cleanRoom {
-			c.state.ActiveRoom = cleanRoom
+		c.state.ChatMessagesView.SetTitle(" #" + tview.Escape(cleanRoom) + " ")
+		c.state.mu.Lock()
+		currentRoom := c.state.ActiveRoom
+		c.state.ActiveRoom = cleanRoom
+		c.state.mu.Unlock()
+		if currentRoom != cleanRoom || !c.state.connected("ws") {
 			c.state.ChatMessagesView.SetText("[#8fa4bd]Joining #" + tview.Escape(cleanRoom) + "...[-]\n\n")
 			if c.state.username() != "" {
-				go func() {
-					_ = c.chat.Connect(cleanRoom)
-				}()
+				go func(r string) {
+					_ = c.chat.Connect(r)
+				}(cleanRoom)
 			} else {
 				c.state.ChatMessagesView.SetText(fmt.Sprintf(
 					"\n [yellow:b]=== Switched to Room: #%s ===[-:-:-]\n"+
 						" [gray]Please login (Press 0 or F10) to send and receive messages.[white]\n\n",
-					cleanRoom,
+					tview.Escape(cleanRoom),
 				))
 			}
 		}

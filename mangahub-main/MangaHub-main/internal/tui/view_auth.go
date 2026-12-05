@@ -25,17 +25,28 @@ func (c *UIController) buildProfileView() tview.Primitive {
 
 	tcpStatus := "[red]Disconnected[white]"
 	if c.state.connected("tcp") {
-		tcpStatus = "[green]Connected (:9090)[white]"
+		if addr := tview.Escape(c.state.TCPAddr); addr != "" {
+			tcpStatus = fmt.Sprintf("[green]Connected (%s)[white]", addr)
+		} else {
+			tcpStatus = "[green]Connected[white]"
+		}
 	}
 
 	udpStatus := "[red]Unsubscribed[white]"
 	if c.state.connected("udp") {
-		udpStatus = "[green]Subscribed (:9091)[white]"
+		if addr := tview.Escape(c.state.UDPAddr); addr != "" {
+			udpStatus = fmt.Sprintf("[green]Subscribed (%s)[white]", addr)
+		} else {
+			udpStatus = "[green]Subscribed[white]"
+		}
 	}
 
 	wsStatus := "[red]Disconnected[white]"
 	if c.state.connected("ws") {
-		wsStatus = fmt.Sprintf("[green]Connected (#%s)[white]", c.state.ActiveRoom)
+		c.state.mu.RLock()
+		room := c.state.ActiveRoom
+		c.state.mu.RUnlock()
+		wsStatus = fmt.Sprintf("[green]Connected (#%s)[white]", tview.Escape(room))
 	}
 
 	infoText := tview.NewTextView().
