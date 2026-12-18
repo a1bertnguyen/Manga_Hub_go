@@ -2,7 +2,7 @@
 
 Go/tview manga tracking project for IT096IIU, following the student specification v3.0. The backend, catalog and TUI run as separate programs. HTTP, TCP, UDP, WebSocket and gRPC perform connected MangaHub tasks.
 
-The latest connected verification passes **19/19 checks**, including three real tview clients using tcell simulation screens under the race detector, alongside **64 HTTP requests / 128 assertions** in Newman and **9/9 Go packages** under `go test -race`. Team members: **NGUYEN MINH QUAN (`ITITIU22130`)**, **NGUYEN QUANG MINH (`ITITWE23049`)**, and **NGUYEN NHUT HUY (`ITITIU24023`)**. Automated verification does not replace the live team ownership demonstration.
+The latest connected verification passes **19/19 checks**, including three real tview clients using tcell simulation screens under the race detector, alongside **64 HTTP requests / 128 assertions** in Newman and **9/9 Go packages** under `go test -race`. Team 12 members: **NGUYEN MINH QUAN (`ITCSIU24088`)**, **NGUYEN QUANG MINH (`ITITWE23049`)**, and **NGUYEN NHUT HUY (`ITITIU24023`)**. Automated verification does not replace the live team ownership demonstration.
 
 ## Start the application
 
@@ -63,13 +63,13 @@ go test -race ./... -count=1
 go vet ./...
 ```
 
-From the repository root (Python standard library and Go required):
+From the Go module directory (optional API check with Newman while `cmd/catalog` and `cmd/backend` are running):
 
 ```powershell
-python scripts/verify_connected.py --with-tui
+npx --yes newman@6.2.3 run docs/MangaHub_API.postman_collection.json -e docs/MangaHub_Local.postman_environment.json
 ```
 
-The verifier uses temporary ports, accounts, databases and credentials; it starts/stops its own backend/catalog processes and runs the three-TUI integration test. It returns nonzero if a check fails. An ordinary Go run skips that optional live test; the verifier supplies its environment and runs it under the race detector.
+All Go unit/concurrency suites use temporary databases and ports and pass under `-race` with zero data races. Retained multi-process verification logs are stored under `mangahub-main/MangaHub-main/docs/verification/`.
 
 ## Scope and limitations
 
@@ -81,12 +81,12 @@ Discussion messages persist in backend SQLite and the latest 50 messages per roo
 
 - [Database audit, persistence and local data findings](mangahub-main/MangaHub-main/docs/DATABASE_REVIEW.md)
 - [F01-F06 acceptance review and source-session regression](mangahub-main/MangaHub-main/docs/FEATURE_ACCEPTANCE_REVIEW.md)
-- [Technical report](mangahub-main/MangaHub-main/REPORT.pdf)
+- [Technical report](REPORT.pdf)
+- [Presentation slides (Team 12)](T12-slides.pdf)
 - [Grade A readiness review](mangahub-main/MangaHub-main/docs/GRADE_A_REVIEW.md)
 - [TUI guide](mangahub-main/MangaHub-main/docs/TUI_GUIDE.md)
 - [Live demo checklist](mangahub-main/MangaHub-main/docs/DEMO_CHECKLIST.md)
 - [Connected results](mangahub-main/MangaHub-main/docs/verification/connected-review-2026-11-20.json)
-- [Connected verifier](scripts/verify_connected.py)
 
 ## Postman
 
