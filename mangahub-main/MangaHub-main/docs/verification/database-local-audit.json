@@ -1,7 +1,7 @@
 {
   "mode": "read-only",
-  "backend_path": "C:\\Users\\QUANGMINH\\Desktop\\mangahub-main\\mangahub-main\\MangaHub-main\\data\\mangahub.db",
-  "catalog_path": "C:\\Users\\QUANGMINH\\Desktop\\mangahub-main\\mangahub-main\\MangaHub-main\\data\\catalog.db",
+  "backend_path": "./data/mangahub.db",
+  "catalog_path": "./data/catalog.db",
   "warnings": [],
   "backend_integrity": "ok",
   "catalog_integrity": "ok",

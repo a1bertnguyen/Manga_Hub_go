@@ -2,14 +2,14 @@
 
 Go/tview manga tracking project for IT096IIU, following the student specification v3.0. The backend, catalog and TUI run as separate programs. HTTP, TCP, UDP, WebSocket and gRPC perform connected MangaHub tasks.
 
-The latest connected verification passes **19/19 checks**, including three real tview clients using tcell simulation screens under the race detector. Read the readiness review and confirm both members' actual contributions before submission. Automated verification does not certify the live ownership assessment.
+The latest connected verification passes **19/19 checks**, including three real tview clients using tcell simulation screens under the race detector, alongside **64 HTTP requests / 128 assertions** in Newman and **9/9 Go packages** under `go test -race`. Team members: **NGUYEN MINH QUAN (`ITITIU22130`)**, **NGUYEN QUANG MINH (`ITITWE23049`)**, and **NGUYEN NHUT HUY (`ITITIU24023`)**. Automated verification does not replace the live team ownership demonstration.
 
 ## Start the application
 
-Requires Go 1.25.1 or later. Use the Go module directory:
+Requires Go 1.25.1 or later. From the repository root, enter the Go module directory:
 
 ```powershell
-Set-Location C:\Users\QUANGMINH\Desktop\mangahub-main\mangahub-main\MangaHub-main
+Set-Location .\mangahub-main\MangaHub-main
 ```
 
 Open three terminals in that directory.
@@ -32,7 +32,7 @@ Terminal 3:
 go run ./cmd/tui
 ```
 
-Register accounts in the TUI with F10; no shared demo account is hardcoded. For progress synchronization, log in to the same account in two TUI windows. Use a different account for the isolation check. Keep JWT_SECRET unchanged when restarting the backend so existing tokens remain valid.
+Register accounts in the TUI with F10; no shared demo account is hardcoded. For progress synchronization, log in to the same account in two TUI windows. To launch an additional TUI terminal with a different account without sharing `.tui_session.json`, set `$env:TUI_SESSION_FILE = "none"` in that terminal before running `go run ./cmd/tui`. Keep `JWT_SECRET` unchanged when restarting the backend so existing tokens remain valid.
 
 F1 Catalog, F2 Library, F3 Discussion, F4 Alerts, F5 Connections, F10 Account. Tab moves between controls; Alt+Left/Right changes pages. `/` focuses search, `g` selects genre, Enter adds/edits/sends, `+`/`-` changes progress. Alerts: `s` subscribes, `u` unsubscribes, `t` triggers an authorized release. Ctrl+C exits.
 

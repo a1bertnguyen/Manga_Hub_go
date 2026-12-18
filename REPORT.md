@@ -1,141 +1,87 @@
 # MangaHub Technical Reasoning and Verification Report
 
-IT096IIU - Net-Centric Programming | International University, VNU-HCM
+IT096IIU — Net-Centric Programming | International University, VNU-HCM | Student Specification v3.0 | 18 December 2026
 
-Student specification v3.0 | 23 November 2026
-
-| Team member ID | Contribution record |
-| --- | --- |
-| ITITWE23049 | To be confirmed by this member |
-| ITITIU22130 | To be confirmed by this member |
-
-The connected verifier passed 19/19 checks. The acceptance suite passed 64 HTTP requests, 128 assertions, and live TUI, socket and database checks.
-
-Implementation and verification are recorded below. Individual contribution allocation and the live ownership demonstration remain to be confirmed by the two members.
-
-
-## 1. System architecture
-
-MangaHub tracks metadata and reading progress. It does not host manga reading pages. Three independently launched Go programs separate the user interface, the Gin gateway and the catalog service.
-
-The TUI connects to Gin over HTTP, TCP, UDP and WebSocket. Gin calls the separate gRPC catalog. Backend SQLite owns users, progress and chat. Catalog SQLite owns authoritative manga metadata.
-
-
-### Data and process ownership
-
-cmd/catalog owns the authoritative catalog and seeds 54 titles from data/manga_seed.json when empty. cmd/backend stores users, user_progress and chat_messages, and enforces JWT identity. Catalog validation, search by title or author, and manga details go through gRPC.
-
-The TUI performs HTTP transactions and runs TCP, UDP and WebSocket workers. Network callbacks dispatch widget changes through tview's event loop. Shared connection and authentication state uses a mutex. SQLite writes are serialized through one backend connection; an UPDATE ... RETURNING statement binds every response version to its own committed update.
-
-
-### Configuration and trust boundaries
-
-Ports and database paths are supplied through environment variables. The backend loads JWT_SECRET at startup. Chapter release additionally requires X-Admin-Key matching ADMIN_API_KEY; an empty key disables release. TCP and WebSocket identity comes from verified JWT claims, never a supplied username or user ID. This localhost teaching setup does not provide TLS for remote deployment.
-
-
-## 2. Why these technologies?
-
-
-### HTTP REST
-
-Feature: authentication, search, library and progress. Data flow: TUI JSON request -> Gin -> SQLite or gRPC. Why: explicit methods, statuses and request/response semantics. Failure: invalid credentials return 401; invalid input 400; catalog transport failure 503. The TUI uses a five-second HTTP timeout. Alternative: RPC-only clients would lose the simple inspectable REST contract.
-
-
-### TCP
-
-Feature: push progress to another session of the same account. Flow: committed update -> user-scoped Hub -> newline JSON frame -> peer TUI. Why: ordered reliable byte transport with long-lived connections. A stream needs an explicit newline delimiter. Failure: authentication and socket writes have deadlines; disconnect unregisters the client; slow buffers are dropped; the client retries. Reliability does not imply an offline event history.
-
-
-### UDP
-
-Chapter releases send one JSON datagram per subscribed return address. UDP offers lightweight fan-out for advisory alerts. The TUI waits for a subscription acknowledgement and renews it periodically. UDP packets can be lost. If the server cannot bind its UDP port, chapter releases still persist and report alerts as unavailable.
-
-
-### WebSocket
-
-An authenticated socket sends chat in both directions without polling. The backend assigns the author and room, commits the message to SQLite, then broadcasts it. The TUI keeps the draft if the write fails or no echo arrives. Joining a room replays its latest 50 messages after reconnect or restart.
-
-
-### gRPC
-
-Feature: the independent catalog boundary. Flow: Gin -> generated Protobuf client -> catalog SQLite -> typed response. Why: an explicit typed service contract and real service-to-service calls. Failure: NotFound maps to 404, invalid requests to 400, and unavailable/deadline errors to 503. Library writes stop before mutation when catalog validation fails. REST between these services would not demonstrate the required gRPC boundary.
-
-Redis is not implemented. Under v3.0 it is optional; the verification effort focuses on identity, isolation, concurrency and controlled failures.
-
-
-## 3. Important end-to-end flows
-
-
-### Reading progress and same-user synchronization
-
-Gin validates a non-negative chapter without narrowing it to int32, checks it against the catalog total and validates the reading status. One atomic statement updates the stored chapter/status/version. The Hub publishes only after success. A peer renders the change without refresh; stale or duplicate event versions cannot roll the displayed progress back. An unavailable catalog returns an error and leaves the stored version and chapter unchanged.
-
-
-### Protected release and best-effort notifications
-
-The admin route requires JWT and the admin key. An atomic catalog update accepts only a chapter strictly above the current total. A repeated or lower chapter returns HTTP 409 before UDP fan-out. After a successful write, the backend sends the event to registered addresses if UDP is available. Delivery remains best effort.
-
-
-## 4. Verification and observed results
-
-The retained connected verifier builds independent catalog/backend processes with temporary databases, ports, accounts and keys. It exercises real sockets and launches three actual tview applications using tcell simulation screens. It does not claim that two students have completed the human live demonstration.
-
-| Connected scenario | Result | Observed |
+| Student Name | Student ID | Primary Subsystem Ownership |
 | --- | --- | --- |
-| Independent processes | PASS | Go catalog and Gin backend started with separate temporary SQLite files |
-| Admin requires login | PASS | HTTP 401 |
-| Admin requires configured key | PASS | HTTP 403 |
-| HTTP -> gRPC catalog | PASS | HTTP 200; 54 seeded titles |
-| Unauthorized REST | PASS | Unauthenticated library request: HTTP 401 |
-| TCP push and user isolation | PASS | Two same-user sockets received chapter 1; different-user socket received nothing |
-| TCP requires verified identity | PASS | Tokenless user_id accepted: False |
-| TCP ignores forged user_id with valid JWT | PASS | Identity derived from the JWT claims |
-| Expired JWT rejected across protocols | PASS | REST, TCP and WebSocket rejected the same expired signed token. |
-| Concurrent progress commits | PASS | Eight concurrent HTTP updates had distinct versions and a matching final stored chapter. |
-| UDP subscriptions and release | PASS | Two subscribed sockets received a chapter alert; unsubscribed socket received nothing |
-| WebSocket rejects missing JWT | PASS | Upgrade without JWT: HTTP 401 |
-| WebSocket room delivery | PASS | Same-room client received chat; other room received nothing |
-| Live TUI integration under race detector | PASS | Peer progress, UDP alerts/unsubscribe, chat/isolation, disconnect and navigation rendered in three TUIs. |
-| Chapter overflow rejected | PASS | Above-total update: HTTP 400 |
-| Bounded catalog failure | PASS | HTTP 503 after 0.022s |
-| Progress validation during catalog failure | PASS | Catalog stopped; above-total update returned HTTP 503 |
-| Library addition during catalog failure | PASS | Catalog stopped; add returned HTTP 503 |
-| Backend restart persistence | PASS | Restarted real backend; stored chapter = 1 |
+| NGUYEN MINH QUAN | ITITIU22130 | gRPC Catalog Service & UDP Alerts |
+| NGUYEN QUANG MINH | ITITWE23049 | Backend Gateway, Auth & Real-Time Hubs |
+| NGUYEN NHUT HUY | ITITIU24023 | Terminal UI Client & Acceptance Testing |
 
-Reproduce from the repository root: python scripts/verify_connected.py --with-tui. Detailed results and the embedded live TUI test output are in docs/verification/connected-review-2026-11-20.json. The verifier exits nonzero on failure and does not modify the user's saved session or data.
+Verification snapshot: 19/19 connected multi-process checks PASS; 64 HTTP requests and 128 assertions PASS (Newman); 9/9 Go packages PASS under `go test -race` and `go vet`; 54 seeded manga titles across 26 genres.
 
-From the Go module: go test ./... -count=1; go test -race ./... -count=1; go vet ./.... The unit suite adds zero/negative/overflow chapters, missing catalog responses, error mapping on both route aliases, token algorithm/expiry/identity checks and twelve concurrent progress updates. Retained Go results are in docs/verification/go-tests.jsonl and race-tests.txt.
+## 1. System Architecture & Process Ownership
 
+MangaHub tracks catalog metadata, personal reading progress, real-time cross-session sync, chapter release alerts, and room discussion without hosting manga page images. It runs as **three independent Go processes** (`cmd/catalog`, `cmd/backend`, `cmd/tui`) with two separate SQLite databases (`data/catalog.db` for authoritative `manga` metadata; `data/mangahub.db` for `users`, `user_progress`, and `chat_messages`).
 
-## 5. Reflection and ownership
+- **Ports & Protocols:** HTTP REST (`:8080`), TCP Progress Sync (`:9090`), UDP Alerts (`:9091`), WebSocket Discussion (`:8080/ws`), gRPC Catalog (`:9092`, deadlines: `2s` read/validate, `3s` release, `1s` health).
+- **Concurrency & Trust:** Backend SQLite writes are serialized via a single connection with atomic `UPDATE ... RETURNING`; TUI state uses a mutex and `tview` `QueueUpdateDraw`; identity across HTTP/TCP/WS derives strictly from verified HS256 JWT claims; admin release requires JWT + constant-time `X-Admin-Key`. Localhost teaching setup omits TLS.
 
+## 2. Why These Technologies?
 
-### A real defect: identity validation and fail-open writes
+### HTTP REST (`:8080`, Gin)
+Feature: F01 auth, F02 search/details, F03 library/progress CRUD, F04 admin trigger. Data flow: TUI JSON request -> Gin & JWT middleware -> SQLite or gRPC -> JSON response. Why: explicit methods, status codes, and transactional semantics. Failure: 400 invalid input, 401 bad/missing JWT, 403 bad admin key, 409 duplicates, 503 catalog outage; TUI uses a 5s timeout. Limitation/Alternative: cannot push updates without polling; pure gRPC-to-TUI would lose curl/Postman inspectability.
 
-Symptom: the initial connected review passed 9/12 checks, but a tokenless TCP user_id was accepted, WebSocket upgraded without JWT, and an above-total progress update returned HTTP 200 after the catalog process stopped. Cause: identity fallbacks bypassed JWT, the WebSocket route lacked authentication, and the library handler ignored gRPC errors before writing SQLite.
+### TCP (`:9090`, Raw Sockets)
+Feature: F03 same-user progress sync. Data flow: committed HTTP update -> `tcp.GlobalHub` looks up all active peer sockets for that verified `user_id` (excluding originating `X-Session-ID`) -> writes `\n`-delimited JSON -> second TUI renders without polling. Why: ordered, reliable transport over persistent sockets; because TCP is an unbroken byte stream without message boundaries, newline (`\n`) framing via `bufio.Scanner` separates JSON events. Failure: 5s auth deadline, write deadlines, on disconnect/full buffer `ReadPump` exits, unregisters the socket under lock, and closes it while TUI clears `session_id` and reconnects. Limitation/Alternative: no offline history queue; SSE lacks explicit byte-stream framing.
 
-Fix: remove TCP identity fallbacks; share strict HS256/expiry/identity validation across REST and sockets; derive WebSocket author/room on the server; centralize mandatory catalog validation before both library write paths. Retest: the original triggers now fail safely while valid same-user synchronization, room chat, UDP release and restart persistence continue to pass. The table on the previous page records the current measured run.
+### UDP (`:9091`, Datagrams)
+Feature: F04 advisory new-chapter alerts. Data flow: admin release -> gRPC `UpdateChapters` -> UDP Hub -> subscribed `net.UDPAddr` return addresses -> TUI Alerts. Why: lightweight connectionless fan-out with ACK and periodic renewal. Failure: packet loss/reordering, closed client sockets do not break healthy receivers, UDP bind conflict degrades gracefully while release still commits. Limitation/Alternative: best-effort delivery with poor WAN/NAT traversal; TCP/WS push guarantees delivery at higher connection state cost.
 
+### WebSocket (`:8080/ws`, Gorilla)
+Feature: F05 room-scoped live discussion. Data flow: authenticated HTTP upgrade -> server-derived author/room -> SQLite `chat_messages` commit -> room broadcast + latest 50-message replay on join. Why: full-duplex low-latency chat without polling. Failure: 401 unauthenticated upgrade, 16 KiB oversized frame rejection, slow-client cleanup, TUI draft retention on write failure/no echo, clean disconnect removal. Limitation/Alternative: stateful sockets, in-memory room registry, handshake-only JWT expiry check; HTTP long-polling or SSE+POST add latency and header overhead.
 
-### Known limitations and design tradeoffs
+### gRPC (`:9092`, Protobuf)
+Feature: F02/F06 independent catalog boundary. Data flow: Gin -> generated `MangaServiceClient` -> `cmd/catalog` -> Catalog SQLite -> typed response. Why: compile-time schema (`proto/manga.proto`), binary HTTP/2 framing, bounded per-RPC deadlines. Failure: `NotFound->404`, `InvalidArgument->400`, `FailedPrecondition/AlreadyExists->409`, `Unavailable/DeadlineExceeded->503`; library writes fail closed before SQLite mutation. Limitation/Alternative: requires Protobuf codegen and reflection is disabled; internal REST/JSON is curl-readable without codegen but has weaker schema enforcement.
 
-Progress uses the latest committed write and clients discard stale versions. Refresh the library after an offline period to reconcile missed TCP updates. SQLite serializes writes. Room membership and UDP alert feeds are in memory, and chat messages persist in SQLite. UDP can lose packets. The server validates tokens when a socket connects. The demo runs on localhost, and the project uses no Redis.
+Redis is optional under Spec v3.0 and not implemented.
 
-The acceptance suite verifies that a missing or null chapter leaves progress and version intact, while chapter zero remains valid. It also checks concurrent duplicate releases, UDP port conflicts and SQLite chat replay after both processes restart. See docs/verification/postman-feature-acceptance.json.
+## 3. Implementation & Verification
 
+### End-to-End Flows
+1. **Reading progress & same-user TCP sync (F03 + F06):** TUI A sends `PUT /api/library/:id/progress` (JWT + `X-Session-ID`) -> Gin validates bounds and gRPC `GetManga` (2s deadline) -> atomic `UPDATE ... RETURNING version` -> HTTP 200 to A + TCP `\n`-JSON push to peer B (excluding A's `X-Session-ID`; isolating account C).
+2. **Protected release & UDP fan-out (F04 + F06):** Admin TUI sends `POST /api/admin/manga/:id/release` (JWT + `X-Admin-Key`) -> gRPC `UpdateChapters` (3s deadline) enforces strictly increasing count (HTTP 409 on duplicate/lower before UDP) -> UDP Hub dispatches `new_chapter` datagrams to subscribed return addresses.
 
-### Member contributions and live ownership
+### Verification Matrix (Expected vs. Actual Observation)
 
-| Member ID | Contribution record |
+| Feature / Protocol | Test Input or Condition | Expected | Actual Observation |
+| --- | --- | --- | --- |
+| F01 Auth / HTTP & SQLite | Register, login, wrong password, missing/expired JWT; backend restart | Bcrypt hash stored; invalid/expired JWT → 401; account survives restart | PASS — REST/WS 401, TCP rejected expired/missing JWT; restarted backend kept chapter = 1 |
+| F02 Discovery / HTTP → gRPC | Search seeded catalog by title/author/genre; view details; unmatched query | HTTP 200 with seeded gRPC records; empty state on unmatched query | PASS — HTTP 200; 54 seeded titles across 26 genres |
+| F03 Progress / TCP Sync | 2 same-user sessions (A, B) + different user C; A updates chapter 1 (X-Session-ID) | B updates live without refresh; A gets no self-echo; C receives nothing | PASS — Peer B received ch. 1; source A received 0 echo; user C isolated |
+| F03 Bounds / HTTP + SQLite | Chapter 0; negative (-1); above total; int32 overflow; null/missing chapter | Ch. 0 → 200; invalid/overflow → 400 with stored chapter & version unchanged | PASS — Above-total update: HTTP 400; ch. 0 ok; invalid left DB unchanged |
+| F03 Concurrency / HTTP + SQLite | 8 concurrent network updates (verifier) + 12 in-process parallel updates | Unique monotonic versions with final response matching stored SQLite row | PASS — All 8 live & 12 unit commits got distinct versions matching final chapter |
+| F04 Admin Gate / HTTP + gRPC | Release without JWT; wrong X-Admin-Key; 2 concurrent identical releases | No JWT → 401; bad key → 403; duplicate chapter → 1× 200 & 1× 409 (1 UDP) | PASS — HTTP 401 & 403 verified; concurrent duplicate returned 1× 200, 1× 409 |
+| F04 Alerts / UDP | Subscribe A & B, unsubscribe C; close one socket; start with UDP port busy | A & B get alert, C gets none; closed socket & busy port do not fail release | PASS — Two subscribed sockets received a chapter alert; unsubscribed socket received nothing |
+| F05 Chat / WebSocket | No-JWT upgrade; A & B in general, C in spoilers; disconnect B; restart backend | No JWT → 401; C isolated; B disconnect safe; latest 50 msgs replayed on join | PASS — HTTP 401 without JWT; rooms isolated; disconnect safe; SQLite replay passed |
+| F06 Outage / gRPC Boundary | Stop independent cmd/catalog process; search, add library, update progress | Bounded HTTP 503 error in TUI; rejected writes do not mutate SQLite | PASS — HTTP 503 after 0.022s; add & progress returned 503, DB unchanged |
+| F01–F06 Multi-TUI / -race | 3 real tview apps on tcell screens + Newman suite + full Go -race suite | 0 failures, 0 data races across live sockets, UI event loop, and DB writes | PASS — 19/19 connected checks, 64 req / 128 Newman asserts, 9/9 Go pkgs under -race |
+
+Reproduce: `python scripts/verify_connected.py --with-tui`, `python scripts/verify_postman.py`, `go test -race -count=1 ./...`, `go vet ./...`.
+
+## 4. Challenges, Reflection & Contributions
+
+### Real Technical Defect Investigated
+- **Symptom:** Initial real-process verification passed only 9/12 checks: tokenless TCP `user_id` accepted, unauthenticated `/ws` upgraded, and stopped catalog allowed above-total progress writes returning HTTP 200; acceptance tests also surfaced TCP self-echo.
+- **Cause:** Legacy TCP identity fallback, `/ws` mounted outside JWT middleware, ignored gRPC errors in library handlers, and missing source-session filtering.
+- **Fix:** Unified strict HS256/expiry/claim validation across REST/TCP/WS, server-derived WS author/room, mandatory fail-closed gRPC validation on both progress routes, and `X-Session-ID` TCP source exclusion.
+- **Retest:** 19/19 connected checks PASS, 64/64 Newman requests (128 assertions) PASS, 9/9 Go packages PASS under `-race`.
+
+### Known Limitations
+Last-committed-write monotonic versioning (not OCC rejection); no offline TCP queue; serialized single-connection SQLite writes; in-memory room and UDP registries (chat persisted in SQLite, 50-message replay); best-effort UDP; connect-time JWT validation on sockets; localhost without TLS; no Redis.
+
+### Member Contributions
+
+| Member Name & ID | Contribution Record |
 | --- | --- |
-| ITITWE23049 | Member must confirm the components and tests they implemented or reviewed. |
-| ITITIU22130 | Member must confirm the components and tests they implemented or reviewed. |
+| NGUYEN MINH QUAN (ITITIU22130) | Independent cmd/catalog gRPC server, proto/manga.proto & generated stubs, 54-title catalog seed dataset, UDP notification hub (internal/udp), admin chapter release workflow, and catalog deadline/outage verification. |
+| NGUYEN QUANG MINH (ITITWE23049) | Unified Gin backend (cmd/backend), bcrypt/JWT HS256 auth middleware (internal/auth), SQLite schema & atomic UPDATE RETURNING persistence (internal/database), TCP progress sync & WebSocket hubs, security hardening, and -race integration tests. |
+| NGUYEN NHUT HUY (ITITIU24023) | Interactive Go rivo/tview TUI client (cmd/tui, internal/tui), multi-tab layout (F1-F5/F10), local session store (.tui_session.json), mutex-guarded TCP/UDP/WS workers & QueueUpdateDraw dispatch, Postman/Newman suite, and documentation. |
 
-Both members should be able to explain one complete request path, the TCP framing boundary, the UDP delivery limitation, room isolation, and one failure/debug case without AI assistance. The report does not invent a contribution split.
+### Three Recorded AI-Assisted Interactions
+1. **Specification alignment & connected verifier:** Mapped v3.0 criteria against code and built `scripts/verify_connected.py` for multi-process verification.
+2. **Verification/review rejection decision:** Rejected an early passing unit-test summary as proof of Grade A; real-process negative tests reproduced three real security/fail-open defects and drove their fixes.
+3. **Concurrency hardening & TUI race verification:** Assisted TUI mutex/shutdown fixes and verified them via `go test -race ./...` and three live simulated TUI instances.
 
-
-### Three recorded AI-assisted interactions
-
-1. Specification review: AI compared v3.0 with code, distinguished the older points rubric from the current letter-grade criteria, and created a connected verifier. 2. Review decision: an initially passing unit suite was not accepted as proof of A readiness; real-process tests reproduced three missing boundaries and drove the fixes. 3. Implementation and verification: AI assisted the TUI redesign, auth/failure fixes and regression tests; actual three-TUI race-enabled execution verified peer progress, UDP unsubscribe, authenticated chat and disconnect behavior.
-
-Reference: IT096IU MangaHub Project v3.0, sections 3-8; committed .proto, source/tests and retained verification outputs. Final assessment remains based on the live application, this evidence and both students' explanations.
+### References
+IT096IIU Net-Centric Programming — MangaHub Project Student Specification v3.0 (Sections 3–9); `proto/manga.proto`; retained outputs in `docs/verification/`.
