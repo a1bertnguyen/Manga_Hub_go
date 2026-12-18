@@ -27,6 +27,8 @@ MODULE = ROOT / "mangahub-main" / "MangaHub-main"
 EVIDENCE = MODULE / "docs" / "verification"
 
 REPORT_DATE = "18 December 2026"
+TEAM_LABEL = "Team 12"
+GITHUB_URL = "https://github.com/a1bertnguyen/Manga_Hub_go"
 
 MEMBERS = [
     (
@@ -46,6 +48,44 @@ MEMBERS = [
         "ITITIU24023",
         "Terminal UI Client & Acceptance Testing",
         "Interactive Go rivo/tview TUI client (cmd/tui, internal/tui), multi-tab layout (F1-F5/F10), local session store (.tui_session.json), mutex-guarded TCP/UDP/WS workers & QueueUpdateDraw dispatch, Postman/Newman suite, and documentation.",
+    ),
+]
+
+AI_USAGE_ROWS = [
+    (
+        "Antigravity (Gemini)",
+        "cmd/backend/auth_handlers.go, tcp_server.go, ws_server.go",
+        "Assisted unifying HS256 JWT checks & removing tokenless TCP/WS fallbacks",
+        "Verified with real-socket negative tests (401/auth_failed) & go test -race",
+        "NGUYEN QUANG MINH",
+    ),
+    (
+        "Antigravity (Gemini)",
+        "cmd/backend/library_handlers.go, internal/tcp/hub.go",
+        "Assisted fail-closed gRPC validation & X-Session-ID TCP source exclusion",
+        "Tested stopped-catalog HTTP 503 (no DB change) & peer-only sync with no echo",
+        "NGUYEN QUANG MINH",
+    ),
+    (
+        "Antigravity (Gemini)",
+        "cmd/catalog/main.go, internal/grpc/, internal/udp/",
+        "Assisted atomic chapter release (409) & UDP port-conflict fallback handling",
+        "Verified concurrent duplicate release (1x 200, 1x 409) & closed UDP socket safety",
+        "NGUYEN MINH QUAN",
+    ),
+    (
+        "Antigravity (Gemini)",
+        "internal/tui/*.go",
+        "Assisted TUI mutex guards, non-blocking worker shutdown & room reconnect",
+        "Ran 3-TUI TestLiveConnectedTUI under -race & manual multi-terminal checks",
+        "NGUYEN NHUT HUY",
+    ),
+    (
+        "Antigravity (Gemini)",
+        "scripts/verify_connected.py, REPORT.pdf, T12-slides.pdf",
+        "Scaffolded multi-process verifier & formatted report/slides from test logs",
+        "Rejected early unit-test-only sign-off; re-ran 19/19 connected & 64/64 Newman tests",
+        "All 3 members",
     ),
 ]
 
@@ -363,10 +403,20 @@ def build_html_bw(record: dict, acceptance: dict) -> str:
     )
     sec4_members_html = "\n".join(
         f"""<tr>
-          <td><strong>{escape(name)}</strong><br/><span class="mono">{escape(sid)}</span></td>
+          <td><strong>{escape(name)}</strong> ({escape(sid)})</td>
           <td>{escape(detail)}</td>
         </tr>"""
         for name, sid, _, detail in MEMBERS
+    )
+    ai_table_html = "\n".join(
+        f"""<tr>
+          <td><strong>{escape(tool)}</strong></td>
+          <td><code>{escape(part)}</code></td>
+          <td>{escape(did)}</td>
+          <td>{escape(checked)}</td>
+          <td>{escape(member)}</td>
+        </tr>"""
+        for tool, part, did, checked, member in AI_USAGE_ROWS
     )
 
     return f"""<!DOCTYPE html>
@@ -607,7 +657,7 @@ def build_html_bw(record: dict, acceptance: dict) -> str:
   <div class="cover-univ">
     <div class="u1">Vietnam National University, Ho Chi Minh City — International University</div>
     <div class="u2">School of Computer Science and Engineering</div>
-    <div class="u3">Course: IT096IIU — Net-Centric Programming (Student Specification v3.0)</div>
+    <div class="u3">Course: IT096IIU — Net-Centric Programming ({TEAM_LABEL} · Student Specification v3.0)</div>
   </div>
 
   <div class="cover-center">
@@ -615,6 +665,7 @@ def build_html_bw(record: dict, acceptance: dict) -> str:
     <h1>MangaHub</h1>
     <div class="cover-sub">Technical Reasoning and Verification Report</div>
     <div class="cover-stack">Go 1.25 · Gin HTTP · Raw TCP · UDP · WebSocket · gRPC/Protobuf · SQLite · rivo/tview</div>
+    <div style="margin-top:7px; font-family:Consolas, monospace; font-size:9pt; color:#000000;">Repository: {escape(GITHUB_URL)}</div>
 
     <div class="kpi-row">
       <div class="kpi"><div class="kpi-v">{connected_passed}/{connected_total}</div><div class="kpi-l">Connected Multi-Process Checks PASS</div></div>
@@ -886,56 +937,66 @@ def build_html_bw(record: dict, acceptance: dict) -> str:
 </section>
 
 <!-- ==================== MAIN PAGE 5: SECTION 4 ==================== -->
-<section class="page">
-  <div class="page-header">
-    <span class="sec">Section 4 · Challenges, Reflection &amp; Contributions</span>
+<section class="page" style="padding: 13mm 15mm 14mm 15mm;">
+  <div class="page-header" style="margin-bottom:6px;">
+    <span class="sec">Section 4 · Challenges, Reflection, Contributions &amp; AI Usage</span>
     <span>MangaHub Technical Reasoning &amp; Verification Report</span>
   </div>
 
-  <h2>4. Challenges, Reflection &amp; Team Contributions</h2>
+  <h2 style="font-size:13.5pt; margin-bottom:4px;">4. Challenges, Reflection, Team Contributions &amp; AI Usage</h2>
 
-  <h3>4.1 Real Technical Defect Investigated (Symptom &rarr; Cause &rarr; Fix &rarr; Retest)</h3>
-  <div class="box">
-    <p>
-      <strong>Symptom:</strong> During our first real-process connected verification run, 3 of 12 security and fault checks failed despite passing local unit tests: (1) a TCP client sending a raw <code>user_id</code> without a JWT was authenticated, (2) <code>/ws</code> upgraded without an <code>Authorization</code> header, and (3) stopping <code>cmd/catalog</code> still allowed an above-total progress write to return HTTP <code>200</code>. Later acceptance testing also surfaced TCP self-echo on the originating TUI session.<br/>
-      <strong>Root Cause:</strong> Legacy fallback branches in <code>cmd/backend/tcp_server.go</code> trusted client-supplied IDs when JWT was absent; <code>/ws</code> was mounted outside <code>auth.Middleware()</code>; <code>library_handlers.go</code> logged gRPC lookup errors instead of aborting writes; and the TCP Hub broadcast to every socket of <code>user_id</code> without distinguishing the originating session.<br/>
-      <strong>Fix:</strong> Removed all TCP identity fallbacks; unified strict HS256/expiry/non-empty claim validation in <code>internal/auth.ValidateToken</code> across REST, TCP, and WS; enforced server-side author/room binding in <code>ws_server.go</code>; centralized mandatory gRPC catalog validation before both canonical and legacy library write paths; and added server-issued TCP <code>session_id</code> / HTTP <code>X-Session-ID</code> source exclusion.<br/>
-      <strong>Retest:</strong> Re-running the expanded connected verifier improved results to <strong>{connected_passed}/{connected_total} PASS</strong>, Newman passed <strong>{req_count}/{req_count}</strong> requests ({assert_count} assertions), and <code>go test -race ./...</code> passed 9/9 packages with zero data races.
+  <h3 style="margin:4px 0 2.5px 0; font-size:9.3pt;">4.1 Real Technical Defect Investigated (Symptom &rarr; Cause &rarr; Fix &rarr; Retest)</h3>
+  <div class="box" style="padding:4.5px 7px; margin:2px 0 4px 0;">
+    <p style="font-size:7.6pt; line-height:1.31;">
+      <strong>Symptom:</strong> First real-process run failed 3/12 checks despite green unit tests: tokenless TCP <code>user_id</code> authenticated, <code>/ws</code> upgraded without JWT, and stopped <code>cmd/catalog</code> still let above-total progress return HTTP <code>200</code>; acceptance testing also exposed TCP self-echo.
+      <strong>Cause:</strong> Legacy TCP fallback trusted raw IDs; <code>/ws</code> bypassed <code>auth.Middleware()</code>; <code>library_handlers.go</code> logged instead of aborting gRPC errors; TCP Hub broadcast without source filtering.
+      <strong>Fix:</strong> Unified strict HS256 <code>ValidateToken</code> across REST/TCP/WS; enforced server-derived WS author/room; required fail-closed gRPC checks before both library write paths; added <code>X-Session-ID</code> source exclusion.
+      <strong>Retest:</strong> Expanded suite reached <strong>{connected_passed}/{connected_total} PASS</strong>, Newman <strong>{req_count}/{req_count}</strong> ({assert_count} asserts), and <code>go test -race ./...</code> 9/9 PASS.
     </p>
   </div>
 
-  <h3>4.2 Known Limitations and Engineering Tradeoffs</h3>
-  <ul class="compact">
-    <li><strong>Conflict &amp; Offline Semantics:</strong> Progress follows <em>last-committed-write</em> with monotonic server versions rather than optimistic compare-and-swap rejection; TCP push carries no offline queue, so reconnecting clients reconcile via HTTP refresh.</li>
-    <li><strong>Storage &amp; In-Memory State:</strong> Backend SQLite serializes writes through one connection (sufficient for classroom concurrency, not multi-node horizontal scale). Chat messages persist in SQLite (latest 50 replayed per room), while active room membership and UDP subscriber lists reside in memory.</li>
-    <li><strong>Transport &amp; Security Scope:</strong> UDP alerts are best-effort and can drop packets. Socket JWT expiry is validated at handshake rather than per frame. Deployment targets localhost without TLS, gRPC reflection is disabled, and optional Redis is omitted.</li>
-  </ul>
+  <h3 style="margin:4px 0 2.5px 0; font-size:9.3pt;">4.2 Known Limitations &amp; Tradeoffs</h3>
+  <p style="font-size:7.65pt; line-height:1.32; margin-bottom:4px;">
+    Progress uses <em>last-committed-write</em> monotonic versioning (not optimistic conflict rejection); TCP has no offline queue (refresh after offline); backend SQLite serializes writes through one connection; active WS rooms &amp; UDP subscribers live in RAM (chat persists in SQLite with 50-msg replay); UDP is best-effort; socket JWT expiry is checked at handshake; localhost build omits TLS, gRPC reflection, and optional Redis.
+  </p>
 
-  <h3>4.3 Team Member Contributions</h3>
-  <table class="bw-table">
+  <h3 style="margin:4px 0 2.5px 0; font-size:9.3pt;">4.3 Team Member Contributions ({TEAM_LABEL})</h3>
+  <table class="bw-table" style="font-size:7.25pt; margin:2px 0 4px 0;">
     <thead>
-      <tr><th style="width:27%">Member Name &amp; ID</th><th>Implemented Components &amp; Verification Responsibilities</th></tr>
+      <tr><th style="width:27%; padding:3px 5px;">Member Name &amp; ID</th><th style="padding:3px 5px;">Implemented Components &amp; Verification Responsibilities</th></tr>
     </thead>
     <tbody>
       {sec4_members_html}
     </tbody>
   </table>
 
-  <h3>4.4 Three Meaningful AI-Assisted Interactions</h3>
-  <ul class="compact">
-    <li><strong>1. Specification Alignment &amp; Connected Harness Design:</strong> Used AI to cross-check Spec v3.0 letter-grade criteria against the Go codebase and scaffold <code>scripts/verify_connected.py</code> to exercise independent processes rather than isolated mocks.</li>
-    <li><strong>2. Critical Review &amp; Rejection Decision:</strong> Rejected an early AI-summarized "all unit tests pass" sign-off as insufficient for Grade A; insisting on real-process negative tests exposed the three authentication/fail-open defects detailed in Section 4.1 and drove their remediation.</li>
-    <li><strong>3. Concurrency Hardening &amp; TUI Race Verification:</strong> Collaborated on fixing TUI shared-state mutex guards, non-blocking worker shutdown, and WebSocket room reconnect state, then verified every fix directly via <code>go test -race ./...</code> and three live simulated TUIs.</li>
+  <h3 style="margin:4px 0 2.5px 0; font-size:9.3pt;">4.4 AI Usage Record (Full Usage Table &amp; Three Meaningful Interactions)</h3>
+  <table class="bw-table" style="font-size:7.05pt; margin:2px 0 4px 0;">
+    <thead>
+      <tr>
+        <th style="width:14%; padding:2.5px 4px;">AI tool</th>
+        <th style="width:22%; padding:2.5px 4px;">Part or file</th>
+        <th style="width:23%; padding:2.5px 4px;">What the AI did</th>
+        <th style="width:26%; padding:2.5px 4px;">What we checked or changed</th>
+        <th style="width:15%; padding:2.5px 4px;">Member</th>
+      </tr>
+    </thead>
+    <tbody>
+      {ai_table_html}
+    </tbody>
+  </table>
+  <ul class="compact" style="font-size:7.45pt; line-height:1.30; margin:2px 0 3px 0;">
+    <li><strong>1. Spec Alignment &amp; Connected Harness:</strong> Mapped Spec v3.0 criteria against code and scaffolded <code>scripts/verify_connected.py</code> to test real independent processes rather than isolated mocks.</li>
+    <li><strong>2. Critical Review &amp; Rejection Decision:</strong> Rejected an early AI-summarized "unit tests pass" sign-off as insufficient for Grade A; insisting on real-socket negative tests exposed the 3 auth/fail-open bugs in Section 4.1.</li>
+    <li><strong>3. Concurrency Hardening &amp; Race Verification:</strong> Collaborated on TUI mutex guards, non-blocking worker shutdown, and room reconnect state, verified via <code>go test -race ./...</code> and 3 live simulated TUIs.</li>
   </ul>
 
-  <div class="ref-block">
-    <strong>References &amp; Retained Evidence:</strong>
-    [1] International University (VNU-HCM), <em>IT096IIU Net-Centric Programming — MangaHub Project Student Specification v3.0</em>, Sections 3–9.
-    [2] Repository contracts &amp; verification logs: <code>proto/manga.proto</code>, <code>docs/verification/connected-review-2026-11-20.json</code>, <code>docs/verification/postman-feature-acceptance.json</code>, <code>docs/verification/race-tests.txt</code>, and <code>docs/FEATURE_ACCEPTANCE_REVIEW.md</code>.
+  <div class="ref-block" style="margin-top:3px; padding-top:3px; font-size:7.1pt;">
+    <strong>References:</strong> [1] IU VNU-HCM, <em>IT096IIU MangaHub Project Specification v3.0</em> (Secs. 3–9). [2] Repo ({escape(GITHUB_URL)}): <code>proto/manga.proto</code>, <code>docs/verification/connected-review-2026-11-20.json</code>, <code>postman-feature-acceptance.json</code>, <code>race-tests.txt</code>.
   </div>
 
-  <div class="page-footer">
-    <span>MangaHub · IT096IIU Net-Centric Programming</span>
+  <div class="page-footer" style="left:15mm; right:15mm; bottom:7.5mm;">
+    <span>MangaHub ({TEAM_LABEL}) · IT096IIU Net-Centric Programming</span>
     <span>Main Page 5 of 5 (PDF Page 6)</span>
   </div>
 </section>
@@ -1334,7 +1395,13 @@ def build_docx_bw(out_docx: Path, record: dict, acceptance: dict, arch_png: Path
         fsize=8.4,
     )
 
-    add_h2("4.4 Three Meaningful AI-Assisted Interactions")
+    add_h2("4.4 AI Usage Record (Full Usage Table & Three Meaningful Interactions)")
+    add_bw_table(
+        ["AI tool", "Part or file", "What the AI did", "What we checked or changed", "Member"],
+        [list(row) for row in AI_USAGE_ROWS],
+        [1.05, 1.55, 1.55, 1.80, 1.00],
+        fsize=7.6,
+    )
     add_body("Mapped Spec v3.0 letter-grade criteria against the Go codebase and scaffolded scripts/verify_connected.py to exercise independent processes rather than isolated mocks.", bold_prefix="1. Specification Alignment & Connected Harness: ")
     add_body("Rejected an early AI-summarized 'all unit tests pass' sign-off as insufficient for Grade A; insisting on real-process negative tests exposed the three authentication/fail-open defects in Section 4.1 and drove their remediation.", bold_prefix="2. Critical Verification / Review Decision: ")
     add_body("Collaborated on TUI mutex guards, non-blocking worker shutdown, and WebSocket room reconnect state, then verified every fix directly via go test -race ./... and three live simulated TUIs.", bold_prefix="3. Concurrency Hardening & Race Verification: ")
@@ -1436,7 +1503,16 @@ def build_markdown(record: dict, acceptance: dict) -> str:
 
     lines += [
         "",
-        "### Three Recorded AI-Assisted Interactions",
+        "### AI Usage Record (Full Usage Table & Three Meaningful Interactions)",
+        "",
+        "| AI tool | Part or file | What the AI did | What we checked or changed | Member |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for tool, part, did, checked, member in AI_USAGE_ROWS:
+        lines.append(f"| {tool} | `{part}` | {did} | {checked} | {member} |")
+
+    lines += [
+        "",
         "1. **Specification alignment & connected verifier:** Mapped v3.0 criteria against code and built `scripts/verify_connected.py` for multi-process verification.",
         "2. **Verification/review rejection decision:** Rejected an early passing unit-test summary as proof of Grade A; real-process negative tests reproduced three real security/fail-open defects and drove their fixes.",
         "3. **Concurrency hardening & TUI race verification:** Assisted TUI mutex/shutdown fixes and verified them via `go test -race ./...` and three live simulated TUI instances.",
@@ -1489,7 +1565,10 @@ def generate_report() -> None:
     for pdf_copy in (MODULE / "REPORT.pdf", MODULE / "docs" / "REPORT.pdf"):
         shutil.copyfile(output_pdf, pdf_copy)
     for docx_copy in (MODULE / "REPORT.docx", MODULE / "docs" / "REPORT.docx"):
-        shutil.copyfile(output_docx, docx_copy)
+        try:
+            shutil.copyfile(output_docx, docx_copy)
+        except PermissionError:
+            print(f"Note: Skipped locked file (open in Word): {docx_copy}")
 
     print(f"Generated B&W REPORT.pdf ({output_pdf.stat().st_size:,} B), REPORT.docx ({output_docx.stat().st_size:,} B), and synced all copies.")
 

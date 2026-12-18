@@ -78,7 +78,16 @@ Last-committed-write monotonic versioning (not OCC rejection); no offline TCP qu
 | NGUYEN QUANG MINH (ITITWE23049) | Unified Gin backend (cmd/backend), bcrypt/JWT HS256 auth middleware (internal/auth), SQLite schema & atomic UPDATE RETURNING persistence (internal/database), TCP progress sync & WebSocket hubs, security hardening, and -race integration tests. |
 | NGUYEN NHUT HUY (ITITIU24023) | Interactive Go rivo/tview TUI client (cmd/tui, internal/tui), multi-tab layout (F1-F5/F10), local session store (.tui_session.json), mutex-guarded TCP/UDP/WS workers & QueueUpdateDraw dispatch, Postman/Newman suite, and documentation. |
 
-### Three Recorded AI-Assisted Interactions
+### AI Usage Record (Full Usage Table & Three Meaningful Interactions)
+
+| AI tool | Part or file | What the AI did | What we checked or changed | Member |
+| --- | --- | --- | --- | --- |
+| Antigravity (Gemini) | `cmd/backend/auth_handlers.go, tcp_server.go, ws_server.go` | Assisted unifying HS256 JWT checks & removing tokenless TCP/WS fallbacks | Verified with real-socket negative tests (401/auth_failed) & go test -race | NGUYEN QUANG MINH |
+| Antigravity (Gemini) | `cmd/backend/library_handlers.go, internal/tcp/hub.go` | Assisted fail-closed gRPC validation & X-Session-ID TCP source exclusion | Tested stopped-catalog HTTP 503 (no DB change) & peer-only sync with no echo | NGUYEN QUANG MINH |
+| Antigravity (Gemini) | `cmd/catalog/main.go, internal/grpc/, internal/udp/` | Assisted atomic chapter release (409) & UDP port-conflict fallback handling | Verified concurrent duplicate release (1x 200, 1x 409) & closed UDP socket safety | NGUYEN MINH QUAN |
+| Antigravity (Gemini) | `internal/tui/*.go` | Assisted TUI mutex guards, non-blocking worker shutdown & room reconnect | Ran 3-TUI TestLiveConnectedTUI under -race & manual multi-terminal checks | NGUYEN NHUT HUY |
+| Antigravity (Gemini) | `scripts/verify_connected.py, REPORT.pdf, T12-slides.pdf` | Scaffolded multi-process verifier & formatted report/slides from test logs | Rejected early unit-test-only sign-off; re-ran 19/19 connected & 64/64 Newman tests | All 3 members |
+
 1. **Specification alignment & connected verifier:** Mapped v3.0 criteria against code and built `scripts/verify_connected.py` for multi-process verification.
 2. **Verification/review rejection decision:** Rejected an early passing unit-test summary as proof of Grade A; real-process negative tests reproduced three real security/fail-open defects and drove their fixes.
 3. **Concurrency hardening & TUI race verification:** Assisted TUI mutex/shutdown fixes and verified them via `go test -race ./...` and three live simulated TUI instances.
